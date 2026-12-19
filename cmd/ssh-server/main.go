@@ -168,7 +168,8 @@ func main() {
 		log.Fatal(server.ListenAndServe())
 	}()
 
-	// Scanner to detect 'q' input
+	// Scanner to detect 'q' input. When stdin is closed or redirected,
+	// keep serving so the server can run in the background with nohup.
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -177,4 +178,5 @@ func main() {
 			os.Exit(0)
 		}
 	}
+	select {}
 }

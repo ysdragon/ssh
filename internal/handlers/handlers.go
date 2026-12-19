@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/creack/pty"
@@ -87,7 +88,25 @@ func SessionHandler(s ssh.Session) {
 		io.Copy(s, f)
 		cmd.Wait()
 	} else {
-		io.WriteString(s, "No PTY requested.\n")
-		s.Exit(1)
+		// No PTY: run the requested command, or a plain shell for
+		// clients that pipe stdin, so ssh host command works.
+		if len(s.Command()) > 0 {
+			cmd = exec.Command("sh", "-c", strings.Join(s.Command(), " "))
+		}
+		if len(s.Command()) == 0 {
+			cmd.Stdin = s
+		}
+		cmd.Stdout = s
+		cmd.Stderr = s.Stderr()
+		if err := cmd.Run(); err != nil {
+			if exitErr, ok := err.(*exec.ExitError); ok {
+				s.Exit(exitErr.ExitCode())
+			} else {
+				io.WriteString(s, fmt.Sprintf("Error running command: %v\n", err))
+				s.Exit(1)
+			}
+			return
+		}
+		s.Exit(0)
 	}
 }
