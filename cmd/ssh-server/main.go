@@ -6,10 +6,13 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"flag"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/fatih/color"
@@ -92,7 +95,41 @@ func loadOrCreateHostKey() (gossh.Signer, error) {
 	return signer, nil
 }
 
+// daemonize re-executes this binary detached from the terminal. The env
+// guard stops the child from forking again.
+func daemonize() {
+	if os.Getenv("SSH_DAEMON_CHILD") == "1" {
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		color.Red("Failed to daemonize: %v", err)
+		os.Exit(1)
+	}
+	args := []string{}
+	for _, a := range os.Args[1:] {
+		if a != "-d" && a != "--daemon" {
+			args = append(args, a)
+		}
+	}
+	cmd := exec.Command(exe, args...)
+	cmd.Env = append(os.Environ(), "SSH_DAEMON_CHILD=1")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		color.Red("Failed to daemonize: %v", err)
+		os.Exit(1)
+	}
+	color.Green("SSH server started in background (pid %d).", cmd.Process.Pid)
+	os.Exit(0)
+}
+
 func main() {
+	daemon := flag.Bool("d", false, "run in background as a daemon")
+	flag.BoolVar(daemon, "daemon", false, "run in background as a daemon")
+	flag.Parse()
+	if *daemon {
+		daemonize()
+	}
 	// Load configuration from YAML file
 	cfg, err := config.LoadConfig()
 	if err != nil {
